@@ -93,6 +93,11 @@ func TestOpenAPIBoundaryAuthenticationRateLimitAndAudit(t *testing.T) {
 	if docsResponse.Code != http.StatusOK || !strings.Contains(docsResponse.Body.String(), "curl --fail") || strings.Contains(docsResponse.Body.String(), "bfk_example000_secret") {
 		t.Fatalf("public docs response = %d %q", docsResponse.Code, docsResponse.Body.String())
 	}
+	for _, text := range []string{"必填 observed_size_bytes", "observed_sha256 和 etag 可选", "/$OMS_UPLOAD_SESSION_ID/complete", "file_id 和 version"} {
+		if !strings.Contains(docsResponse.Body.String(), text) {
+			t.Errorf("public docs omit upload completion instruction %q", text)
+		}
+	}
 
 	missing := openAPIRequest(http.MethodGet, "/open-api/v1/me", "", true)
 	missingResponse := httptest.NewRecorder()
@@ -284,6 +289,47 @@ func TestOpenAPISpecIsValidAndMatchesRuntimeRoutes(t *testing.T) {
 	}
 	if reason := deletionSchema.Properties["reason"]; reason.MinLength != 1 || reason.MaxLength != 1000 {
 		t.Fatalf("OpenAPI reimbursement deletion reason bounds = %#v", reason)
+	}
+}
+
+func TestOpenAPISpecDocumentsUploadCompletionBody(t *testing.T) {
+	var document struct {
+		Paths map[string]struct {
+			Post struct {
+				RequestBody struct {
+					Required bool `json:"required"`
+					Content  map[string]struct {
+						Schema struct {
+							Required   []string `json:"required"`
+							Properties map[string]struct {
+								Type    string `json:"type"`
+								Minimum int    `json:"minimum"`
+							} `json:"properties"`
+						} `json:"schema"`
+						Example map[string]int `json:"example"`
+					} `json:"content"`
+				} `json:"requestBody"`
+			} `json:"post"`
+		} `json:"paths"`
+	}
+	if err := json.Unmarshal(openAPISpec, &document); err != nil {
+		t.Fatal(err)
+	}
+	body := document.Paths["/evidence/upload-sessions/{session_id}/complete"].Post.RequestBody
+	jsonBody := body.Content["application/json"]
+	if !body.Required || len(jsonBody.Schema.Required) != 1 || jsonBody.Schema.Required[0] != "observed_size_bytes" {
+		t.Fatalf("OpenAPI complete must require observed_size_bytes: %#v", body)
+	}
+	if size := jsonBody.Schema.Properties["observed_size_bytes"]; size.Type != "integer" || size.Minimum != 1 {
+		t.Fatalf("OpenAPI complete byte count must be a positive integer: %#v", size)
+	}
+	for field, wantType := range map[string]string{"observed_sha256": "string", "etag": "string", "parts": "array"} {
+		if got := jsonBody.Schema.Properties[field].Type; got != wantType {
+			t.Errorf("OpenAPI complete property %q type = %q, want %q", field, got, wantType)
+		}
+	}
+	if len(jsonBody.Example) != 1 || jsonBody.Example["observed_size_bytes"] < 1 {
+		t.Fatalf("OpenAPI complete minimal example = %#v", jsonBody.Example)
 	}
 }
 

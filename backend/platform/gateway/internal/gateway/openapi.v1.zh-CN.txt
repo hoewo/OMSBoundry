@@ -1,0 +1,34 @@
+OMS1 开放 API V1
+
+使用 Authorization: ApiKey <secret> 认证。API Key 绑定当前组织和登录账号，可直接用于上传发票。本人报销操作需要当前账号关联有效成员，否则返回 PERSON_MAPPING_REQUIRED。所有 Open API 写请求都须带 Idempotency-Key。Webhook 尚未开放。
+
+验证 Key（从安全环境变量读取 Key，OMS_BASE_URL 为 HTTPS 网站地址）
+
+  curl --fail --silent --show-error \
+    -H "Authorization: ApiKey $OMS_API_KEY" \
+    "$OMS_BASE_URL/open-api/v1/me"
+
+上传发票凭证
+
+1. POST /open-api/v1/evidence/upload-sessions 创建会话。提交文件名、实际字节数 size_bytes、文件 SHA-256，以及 client_context.purpose=invoice。
+2. 使用返回的 authorization 指定的方法、URL 和请求头上传原始文件。local-http 使用 PUT，成功返回 204。
+3. POST /open-api/v1/evidence/upload-sessions/{session_id}/complete 完成校验。请求体为 JSON，必填 observed_size_bytes，值是已上传文件的实际字节数（正整数）。observed_sha256 和 etag 可选。local-http 单次 PUT 可省略 parts，分片上传可提供分片回执。
+
+完成上传的 curl 示例（OMS_UPLOAD_FILE 为刚上传的本地文件，OMS_UPLOAD_SESSION_ID 取自步骤 1）
+
+  observed_size_bytes=$(wc -c < "$OMS_UPLOAD_FILE" | tr -d '[:space:]')
+  complete_key=$(uuidgen)
+  curl --fail-with-body --silent --show-error \
+    -X POST \
+    -H "Authorization: ApiKey $OMS_API_KEY" \
+    -H "Idempotency-Key: $complete_key" \
+    -H "Content-Type: application/json" \
+    --data "{\"observed_size_bytes\":$observed_size_bytes}" \
+    "$OMS_BASE_URL/open-api/v1/evidence/upload-sessions/$OMS_UPLOAD_SESSION_ID/complete"
+
+创建会话和完成上传各用独立的幂等键。同一次 complete 因网络中断需要重试时，复用相同的幂等键和请求体。
+
+complete 成功返回 200。创建报销时，用该响应中的 file_id 和 version 引用已完成的凭证。
+若返回 422 INVALID_REQUEST，先检查是否提供了正整数 observed_size_bytes。字节数或摘要与已上传文件不一致时，服务返回 409。
+
+OpenAPI 下载路径 /open-api/v1/openapi.json

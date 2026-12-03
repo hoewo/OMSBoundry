@@ -24,6 +24,9 @@ var errOpenAPIPersonMappingRequired = errors.New("open API action requires a Per
 //go:embed openapi.v1.json
 var openAPISpec []byte
 
+//go:embed openapi.v1.zh-CN.txt
+var openAPIGuide string
+
 type openAPIContextKey struct{}
 
 type openAPIIdentity struct {
@@ -232,7 +235,7 @@ func (s *Server) serveOpenAPI(w http.ResponseWriter, r *http.Request) bool {
 		_, _ = w.Write(openAPISpec)
 	case r.Method == http.MethodGet && r.URL.Path == "/open-api/v1/docs":
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		_, _ = io.WriteString(w, "OMS1 开放 API V1\n\n认证：Authorization: ApiKey <secret>\nAPI Key 绑定当前组织与登录账号，创建不要求关联成员。发票 Evidence 上传可直接使用；本人报销草稿／提交／撤回／归档恢复／草稿删除和本人列表／详情查询需要当前账号已关联有效成员，否则返回 PERSON_MAPPING_REQUIRED。所有写请求必须提供 Idempotency-Key。Webhook 仅预留设置，当前不启用。\n\n验证示例（请从安全环境变量读取 Key）：\n  curl --fail --silent --show-error \\\n    -H \"Authorization: ApiKey $OMS_API_KEY\" \\\n    https://<your-oms-host>/open-api/v1/me\n\nOpenAPI：/open-api/v1/openapi.json\n")
+		_, _ = io.WriteString(w, openAPIGuide)
 	case r.Method == http.MethodGet && (r.URL.Path == "/open-api/v1/" || r.URL.Path == "/open-api/v1/me"):
 		identity, _ := r.Context().Value(openAPIContextKey{}).(openAPIIdentity)
 		writeJSON(w, http.StatusOK, map[string]any{"version": "v1", "tenant_id": identity.TenantID, "subject_id": identity.SubjectID, "key_id": identity.KeyID, "key_prefix": identity.KeyPrefix, "capabilities": []string{openAPIUseAction}})

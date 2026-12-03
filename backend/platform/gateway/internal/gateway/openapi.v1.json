@@ -96,9 +96,51 @@
     "/evidence/upload-sessions/{session_id}/complete": {
       "post": {
         "summary": "Complete and validate an invoice upload",
+        "description": "Call after uploading the original file bytes. Use the file_id and version returned by a successful completion when creating a reimbursement.",
         "security": [{"accountApiKey": []}],
-        "parameters": [{"name": "session_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string"}}],
-        "responses": {"200": {"description": "Immutable File ID and Version"}, "422": {"description": "Hash, structure or security validation failed"}}
+        "parameters": [
+          {"name": "session_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}},
+          {"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 128}}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["observed_size_bytes"],
+                "properties": {
+                  "observed_size_bytes": {"type": "integer", "minimum": 1, "description": "Exact byte count of the uploaded file. Must match the size_bytes from session creation and the stored object."},
+                  "observed_sha256": {"type": "string", "pattern": "^[A-Fa-f0-9]{64}$", "description": "Optional SHA-256 of the uploaded file bytes as 64 hexadecimal characters."},
+                  "etag": {"type": "string", "description": "Optional ETag from the upload response, without surrounding quotes."},
+                  "parts": {
+                    "type": "array",
+                    "maxItems": 10000,
+                    "description": "Optional part receipts for multipart uploads. Omit for the single PUT used by local-http.",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["part_number", "etag"],
+                      "properties": {
+                        "part_number": {"type": "integer", "minimum": 1},
+                        "etag": {"type": "string", "minLength": 1},
+                        "size_bytes": {"type": "integer", "minimum": 0}
+                      }
+                    }
+                  }
+                }
+              },
+              "example": {"observed_size_bytes": 75029}
+            }
+          }
+        },
+        "responses": {
+          "200": {"description": "Completed Evidence version. Use its file_id and version as the reimbursement reference."},
+          "400": {"description": "INVALID_JSON, including unknown request fields.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "409": {"description": "Upload state or idempotency conflict. An observed byte count or SHA-256 that differs from the uploaded object also returns a conflict.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "422": {"description": "INVALID_REQUEST, including a missing or non-positive observed_size_bytes, invalid input, or failed invoice format or security validation.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
       }
     },
     "/evidence/upload-sessions/{session_id}/abort": {
