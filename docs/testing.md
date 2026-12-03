@@ -1,8 +1,12 @@
 # OMSBizFoundry 验证入口
 
-## Open API 完成凭证上传文档（2026-12-03）
+## Open API 完成凭证上传文档（2026-12-03，已发布）
 
 在 `backend/platform/gateway` 执行 `go test ./internal/gateway -run TestOpenAPI`，检查公开 OpenAPI 声明 `complete` 的 JSON 请求体，并且仅要求实际文件字节数 `observed_size_bytes`。中文说明须包含用原文件计算字节数的 curl 示例，并指导客户端用成功响应的 `file_id` 和 `version` 建立报销引用。发布后复读 `/open-api/v1/openapi.json` 与 `/open-api/v1/docs` 验证两份产物。
+
+测试环境 Suite v1.112 已发布 Gateway `e74d88a`，镜像摘要为 `sha256:f1fd5737501ad2090114af3271a6adb2314a59d4d2711e88b25b6adaae9b6837`。联合备份 `20261203T112610Z` 的校验和、D1 check 和 21/21 长运行容器健康检查通过。两份公网文档均与仓库逐字节一致，公网 OMS 根入口 303、匿名 Open API 鉴权 401 符合预期。本次线上复验未创建业务记录。
+
+升级期间旧 Cost & Outsourcing 一次性容器残留网络端点，转用相同候选执行 D1 up。首次启动的限制性 umask 令 Suite Manifest 对 Workbench 不可读。按上一版恢复生成配置的权限，以正常 umask 重跑 D1 up 并通过上述验收，受限环境文件保持 0600。
 
 ## 发票票面项目名称识别（2026-11-17，已发布）
 
