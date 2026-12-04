@@ -301,6 +301,10 @@ body.oms-v1-active.oms-v1-dialog-open{overflow:hidden}body.oms-v1-active.oms-v1-
 .oms-v1__record-facts dt{color:var(--muted);font-size:10px}.oms-v1__record-facts dd{margin:6px 0 0;overflow:hidden;font-size:13px;font-weight:700;text-overflow:ellipsis;white-space:nowrap}
 .oms-v1__record-remark{padding:14px;border-top:1px solid var(--line)}
 .oms-v1__record-remark>span{color:var(--muted);font-size:10px;font-weight:700}.oms-v1__record-remark>p{margin:6px 0 0;color:#3f4b45;font-size:12px;line-height:1.65;overflow-wrap:anywhere}
+.oms-v1__finance-detail-line{display:grid;gap:6px;margin-top:8px}
+.oms-v1__finance-detail-line>p{margin:0;color:#3f4b45;font-size:12px;line-height:1.65;overflow-wrap:anywhere}
+.oms-v1__finance-detail-line .oms-v1__evidence-actions{flex-wrap:wrap;justify-content:flex-end}
+.oms-v1__finance-detail-line .oms-v1__evidence-actions button{white-space:nowrap}
 .oms-v1__record-detail+.oms-v1__evidence,.oms-v1__record-detail+.oms-v1__form-note{margin-top:15px}
 .oms-v1__dialog-mask.is-dismiss-only .oms-v1__dialog>footer{padding-block:12px}
 

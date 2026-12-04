@@ -1,5 +1,11 @@
 # OMSBizFoundry 验证入口
 
+## 财务申请详情原件入口（2026-12-04）
+
+财务申请明细通过「查看发票」和「下载发票」访问其关联的 Evidence File ID／Version。旧接口的 `lines[].evidence`、逐项的 `invoices[].evidence` 和申请级附件均可读取。文件访问沿用 Evidence 的元数据、短期授权及预览策略。
+
+在 `frontend/oms-workbench` 执行 `node --test internal/server/oms_phase1_finance_owner.test.mjs`。回归覆盖无文件名的 Open API 发票、按明细关联的发票、准确版本、付款申请附件、无附件草稿和下载权限拒绝。Workbench Node 312/312、Go test／vet 及单独启动后的健康路由和三个更新资源校验通过。
+
 ## Open API 完成凭证上传文档（2026-12-03，已发布）
 
 在 `backend/platform/gateway` 执行 `go test ./internal/gateway -run TestOpenAPI`，检查公开 OpenAPI 声明 `complete` 的 JSON 请求体，并且仅要求实际文件字节数 `observed_size_bytes`。中文说明须包含用原文件计算字节数的 curl 示例，并指导客户端用成功响应的 `file_id` 和 `version` 建立报销引用。发布后复读 `/open-api/v1/openapi.json` 与 `/open-api/v1/docs` 验证两份产物。

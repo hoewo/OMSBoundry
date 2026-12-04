@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
 
 const owner=readFileSync(new URL('./oms_phase1_finance_owner.js',import.meta.url),'utf8');
 const shell=readFileSync(new URL('./oms_phase1.js',import.meta.url),'utf8');
@@ -11,7 +12,7 @@ const styles=readFileSync(new URL('./oms_phase1.css',import.meta.url),'utf8');
 test('formal finance owner replaces browser-local finance when assembled',()=>{
   assert.match(local,/const ownerFinance=Boolean\(ownerAPI\?\.app\?\.\('internal-finance-requests'\)\)/);
   assert.match(local,/if\(!ownerFinance\)renderFinance\(\)/);
-  assert.match(server,/oms-phase1-finance-owner\.js\?v=20261117\.1/);
+  assert.match(server,/oms-phase1-finance-owner\.js\?v=20261204\.1/);
 });
 
 test('multi-invoice drafts start with one line and can return to single mode without losing reversible input',()=>{
@@ -28,7 +29,7 @@ test('multi-invoice drafts start with one line and can return to single mode wit
   assert.match(owner,/next\.entry_mode==='multiple'&&next\.save_mode==='submit'&&next\.lines\.length<2/);
   assert.ok(styles.includes('grid-template-columns:minmax(0,1.35fr) minmax(140px,.62fr) minmax(170px,.78fr)'),'detail name, amount and date must share one horizontal row');
   assert.ok(styles.includes('border-top:1px dashed #d8dfdb;border-radius:0;background:transparent'),'invoice workspace must follow the detail fields without nested card chrome');
-  assert.match(server,/oms-phase1\.css\?v=20261117\.1/);
+  assert.match(server,/oms-phase1\.css\?v=20261204\.1/);
 });
 
 test('reimbursement requests support one request-local invoice per detail line',()=>{
@@ -113,6 +114,90 @@ test('finance owner covers revisioned requests, payment, independent exports and
     'amount_',
     'date_',
   ])assert.ok(owner.includes(marker),`missing ${marker}`);
+});
+
+function renderFinanceDetail(details,requestType='reimbursement'){
+  let html='';
+  const status={textContent:''};
+  const fileActions=[];
+  const root={
+    dataset:{},
+    querySelectorAll:()=>[],
+    querySelector:selector=>selector==='[data-finance-evidence-status]'?(html.includes('data-finance-evidence-status')?status:null):selector.startsWith('[data-internal-')?{}:null,
+    dispatchEvent:event=>{html=event.detail.body},
+  };
+  const dialogBody={querySelectorAll:selector=>fileActions.filter(button=>'['+button.action+']'===selector)};
+  const opened=[];
+  const context={
+    document:{querySelector:()=>root},
+    Error,
+    CustomEvent:class{constructor(type,{detail}){this.type=type;this.detail=detail}},
+    OMSPhase1OwnerAPI:{app:()=>true},
+    OMSInternalModel:{money:value=>String(value)},
+    safeText:value=>String(value??'').replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;'),
+    openEvidencePreview:async ref=>{opened.push(['preview',ref.file_id,Number(ref.version)])},
+    downloadEvidence:async(ref,target)=>{
+      opened.push(['download',ref.file_id,Number(ref.version)]);
+      if(ref.file_id==='forbidden-file')throw new Error('当前账号没有附件下载权限');
+      target.textContent='已触发下载';
+    },
+    dialogBody,
+    fixture:{id:'request',title:'费用申请',request_type:requestType,status:'payable',revision:2,amount_minor:100,details},
+    queueMicrotask:callback=>callback(),
+  };
+  const helpers=shell.slice(shell.indexOf('  function previewableEvidenceName('),shell.indexOf('  function wireEvidenceManager('));
+  runInNewContext(helpers+`
+    globalThis.OMSPhase1EvidenceBridge={
+      attachmentMarkup:evidenceMarkup,
+      bindAttachmentActions:(refs,status)=>{
+        scanButtons();
+        bindEvidenceDownloads(refs,status);
+      }
+    };
+  `,context);
+  context.scanButtons=()=>{
+    for(const match of html.matchAll(/<button type="button" (data-oms-v1-evidence-preview|data-oms-v1-evidence-download) data-file-id="([^"]+)" data-version="([^"]+)" data-display-name="([^"]+)">([^<]+)<\/button>/g)){
+      const [,action,fileId,version,displayName,label]=match;
+      fileActions.push({
+        action,label,dataset:{fileId,version,displayName},
+        addEventListener(_event,handler){this.handler=handler},
+        click(){return this.handler()},
+      });
+    }
+  };
+  runInNewContext(owner.replace('  void load();','  openDetail(fixture);'),context);
+  return {html,fileActions,opened,status};
+}
+
+test('finance details open and download exact versions for API invoices and per-line invoices',async()=>{
+  const details={
+    lines:[
+      {id:'line-api',purpose:'API 差旅',invoice:{number:'011',issuer_name:'销售方 A'},evidence:[{file_id:'api-file',version:2,purpose:'invoice'}]},
+      {id:'line-multiple',purpose:'多项录入'},
+      {id:'line-no-file',purpose:'无附件'},
+    ],
+    invoices:[{line_id:'line-multiple',snapshot:{number:'022',issuer_name:'销售方 B'},evidence:[{file_id:'manual-file',version:4,purpose:'invoice'}]}],
+  };
+  const {html,fileActions,opened}=renderFinanceDetail(details);
+  assert.match(html,/API 差旅[^<]*发票 011.*api-file.*多项录入[^<]*发票 022.*manual-file.*无附件/);
+  assert.deepEqual(fileActions.map(button=>button.label),['查看发票','下载发票','查看发票','下载发票']);
+  await fileActions[0].click();
+  await fileActions[3].click();
+  assert.deepEqual(opened,[['preview','api-file',2],['download','manual-file',4]]);
+});
+
+test('finance payment details preserve request attachments and surface download denial',async()=>{
+  const {html,fileActions,opened,status}=renderFinanceDetail({
+    lines:[{id:'line',purpose:'付款明细'}],
+    evidence:[{file_id:'forbidden-file',version:3,purpose:'supporting-document'}],
+  },'payment');
+  assert.match(html,/申请附件/);
+  assert.deepEqual(fileActions.map(button=>button.label),['查看附件','下载附件']);
+  await fileActions[1].click();
+  assert.deepEqual(opened,[['download','forbidden-file',3]]);
+  assert.match(status.textContent,/没有附件下载权限/);
+  assert.equal(fileActions[1].disabled,false);
+  assert.equal(renderFinanceDetail({lines:[{id:'line',purpose:'空草稿'}]}).fileActions.length,0);
 });
 
 test('finance operator ids resolve through current organization IAM names',()=>{

@@ -155,7 +155,9 @@
   globalThis.OMSPhase1EvidenceBridge={
     uploadFiles:(files,options)=>uploadEvidence(Array.from(files||[]),options),
     previewFile:async ref=>{const descriptor=await evidenceDescriptor(ref),transfer=await evidenceTransfer(),policy=transfer.getPreviewPolicy(descriptor);if(policy.mode==='download')return {descriptor,mode:'download',url:''};return {descriptor,mode:policy.mode,url:await transfer.resolvePreviewUrl(descriptor,policy.mode)}},
-    revokePreview:descriptor=>{if(descriptor&&state.evidenceTransfer)state.evidenceTransfer.revokeFile(descriptor)}
+    revokePreview:descriptor=>{if(descriptor&&state.evidenceTransfer)state.evidenceTransfer.revokeFile(descriptor)},
+    attachmentMarkup:evidenceMarkup,
+    bindAttachmentActions:bindEvidenceDownloads
   };
   async function evidenceDescriptor(ref){
     const value=await api('evidence-service','/v1/references/files/'+encodeURIComponent(ref.file_id)+'/versions/'+encodeURIComponent(String(ref.version)));
@@ -168,12 +170,18 @@
   }
   function previewableEvidenceName(name){return /\.(?:pdf|png|jpe?g|webp|gif|bmp)$/i.test(String(name||''))}
   function evidenceTypeLabel(name){const match=String(name||'').match(/\.([a-z0-9]+)$/i),extension=(match?.[1]||'文件').toUpperCase();return extension==='JPEG'?'JPG':extension.slice(0,4)}
-  function evidenceMarkup(refs,empty='暂无附件'){
+  function evidenceMarkup(refs,empty='暂无附件',{fileLabel='附件',previewLabel='预览',downloadLabel='下载',previewAll=false}={}){
     if(!Array.isArray(refs)||!refs.length)return '<div class="oms-v1__evidence-empty">'+safeText(empty)+'</div>';
-    return '<div class="oms-v1__evidence-list">'+refs.map(ref=>{const name=ref.display_name||'附件',attributes=' data-file-id="'+safeText(ref.file_id)+'" data-version="'+safeText(ref.version)+'" data-display-name="'+safeText(name)+'"';return '<div class="oms-v1__evidence-item"><span class="oms-v1__evidence-name" title="'+safeText(name)+'"><i>'+safeText(evidenceTypeLabel(name))+'</i><b>'+safeText(name)+'</b></span><span class="oms-v1__evidence-actions">'+(previewableEvidenceName(name)?'<button type="button" data-oms-v1-evidence-preview'+attributes+'>预览</button>':'')+'<button type="button" data-oms-v1-evidence-download'+attributes+'>下载</button></span></div>'}).join('')+'</div>';
+    const files=refs.map((ref,index)=>{
+      const name=ref.display_name||fileLabel+(refs.length>1?' '+(index+1):'');
+      const attributes=' data-file-id="'+safeText(ref.file_id)+'" data-version="'+safeText(ref.version)+'" data-display-name="'+safeText(name)+'"';
+      const preview=previewAll||previewableEvidenceName(name);
+      return '<div class="oms-v1__evidence-item"><span class="oms-v1__evidence-name" title="'+safeText(name)+'"><i>'+safeText(evidenceTypeLabel(name))+'</i><b>'+safeText(name)+'</b></span><span class="oms-v1__evidence-actions">'+(preview?'<button type="button" data-oms-v1-evidence-preview'+attributes+'>'+safeText(previewLabel)+'</button>':'')+'<button type="button" data-oms-v1-evidence-download'+attributes+'>'+safeText(downloadLabel)+'</button></span></div>';
+    });
+    return '<div class="oms-v1__evidence-list">'+files.join('')+'</div>';
   }
   function bindEvidenceDownloads(refs,status){
-    for(const button of dialogBody.querySelectorAll('[data-oms-v1-evidence-preview]'))button.addEventListener('click',async()=>{button.disabled=true;try{const ref=refs.find(value=>value.file_id===button.dataset.fileId&&String(value.version)===button.dataset.version)||{file_id:button.dataset.fileId,version:Number(button.dataset.version),display_name:button.dataset.displayName};await openEvidencePreview(ref,status,button)}catch(error){if(status)status.textContent=error instanceof Error?error.message:'附件预览未完成'}finally{button.disabled=false}});
+    for(const button of dialogBody.querySelectorAll('[data-oms-v1-evidence-preview]'))button.addEventListener('click',async()=>{button.disabled=true;try{const ref=refs.find(value=>value.file_id===button.dataset.fileId&&String(value.version)===button.dataset.version)||{file_id:button.dataset.fileId,version:Number(button.dataset.version)};await openEvidencePreview({...ref,display_name:ref.display_name||button.dataset.displayName},status,button)}catch(error){if(status)status.textContent=error instanceof Error?error.message:'附件预览未完成'}finally{button.disabled=false}});
     for(const button of dialogBody.querySelectorAll('[data-oms-v1-evidence-download]'))button.addEventListener('click',async()=>{button.disabled=true;try{const ref=refs.find(value=>value.file_id===button.dataset.fileId&&String(value.version)===button.dataset.version)||{file_id:button.dataset.fileId,version:Number(button.dataset.version),display_name:button.dataset.displayName};await downloadEvidence(ref,status)}catch(error){if(status)status.textContent=error instanceof Error?error.message:'附件下载未完成'}finally{button.disabled=false}})
   }
   function wireEvidenceManager({refs,initialPending=[],ownerRef,purpose,canManage,replace,refresh}){

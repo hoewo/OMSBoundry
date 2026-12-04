@@ -324,9 +324,33 @@
 
   function openDetail(item){
     const lines=item.details?.lines||[],payments=item.payments||[],attribution=item.details?.attribution||{},payee=item.details?.payee||{},cash=payee.payment_method==='cash',scope=[attribution.department&&'部门：'+attribution.department.display_name,attribution.project&&'项目：'+attribution.project.display_name,attribution.contract&&'合同：'+attribution.contract.display_name].filter(Boolean).join('；')||'未关联',deleted=Boolean(item.deleted_at),displayStatus=deleted?'deleted':item.status,deletion=item.deletion||{},conflict=deleted?'':duplicateSummary(item),conflictTarget=deleted?null:duplicateTarget(item);
-    const lineDetails=lines.map(line=>{const association=requestInvoiceForLine(item.details,line),invoice=association?.snapshot||null,evidence=association?.evidence||line.evidence||[];return '<p>'+safe(line.category_name||'付款用途')+' · '+safe(line.purpose)+' · '+model.money(line.amount_minor)+' · '+date(line.business_date)+(invoice?' · 发票 '+safe([invoice.code,invoice.number].filter(Boolean).join(' / ')||'已录入')+' · '+safe(invoice.issuer_name):'')+(evidence.length?' · 原件 '+evidence.length+' 份':'')+'</p>'}).join('');
+    const bridge=globalThis.OMSPhase1EvidenceBridge;
+    const attachmentRefs=[];
+    function detailAttachments(evidence,invoice){
+      const refs=evidence.filter(ref=>ref?.file_id&&Number.isSafeInteger(Number(ref.version))&&Number(ref.version)>0);
+      if(!refs.length)return '';
+      attachmentRefs.push(...refs);
+      const labels=invoice
+        ? {fileLabel:'发票原件',previewLabel:'查看发票',downloadLabel:'下载发票'}
+        : {fileLabel:'附件',previewLabel:'查看附件',downloadLabel:'下载附件'};
+      return bridge?.attachmentMarkup?.(refs,'',{...labels,previewAll:true})||'<p>附件功能暂不可用</p>';
+    }
+    const rows=lines.map(line=>{
+      const association=requestInvoiceForLine(item.details,line);
+      const invoice=association?.snapshot;
+      const evidence=association?.evidence?.length?association.evidence:line.evidence||[];
+      const summary=safe(line.category_name||'付款用途')+' · '+safe(line.purpose)+' · '+model.money(line.amount_minor)+' · '+date(line.business_date);
+      const invoiceSummary=invoice?' · 发票 '+safe([invoice.code,invoice.number].filter(Boolean).join(' / ')||'已录入')+' · '+safe(invoice.issuer_name):'';
+      const attachments=detailAttachments(evidence,Boolean(invoice)||evidence.some(ref=>ref?.purpose==='invoice'));
+      return '<div class="oms-v1__finance-detail-line"><p>'+summary+invoiceSummary+'</p>'+attachments+'</div>';
+    });
+    const requestAttachments=detailAttachments(item.details?.evidence||[],false);
+    if(requestAttachments)rows.push('<div class="oms-v1__finance-detail-line"><p>申请附件</p>'+requestAttachments+'</div>');
+    const lineDetails=rows.join('')+(attachmentRefs.length?'<div class="oms-v1__form-status" data-finance-evidence-status role="status"></div>':'');
     show({kicker:'财务申请',title:item.title,dismissOnly:true,body:'<section class="oms-v1__record-detail"><div class="oms-v1__record-status"><span>'+safe(typeLabels[item.request_type])+' · revision '+item.revision+'</span><strong>'+safe(statusLabels[displayStatus]||displayStatus)+'</strong></div>'+(deleted?'<div class="oms-v1__finance-conflict-panel"><strong>已从默认列表删除</strong><span>删除原因：'+safe(deletion.reason||'未记录')+'；操作人：'+safe(actorLabel(deletion.actor_subject_id))+'；时间：'+safe(dateTime(deletion.occurred_at||item.deleted_at))+'</span></div>':'')+(conflict?'<div class="oms-v1__finance-conflict-panel"><strong>当前发票不能再次提交</strong><span>'+safe(conflict)+'</span>'+(conflictTarget?'<button type="button" data-open-duplicate-request="'+conflictTarget.id+'">查看占用申请</button>':'')+'</div>':'')+'<div class="oms-v1__record-metrics"><article class="is-primary"><span>申请总额</span><strong>'+model.money(item.amount_minor)+'</strong></article><article><span>累计实付</span><strong>'+model.money(item.paid_minor)+'</strong></article><article><span>已核销 / 剩余</span><strong>'+model.money(item.allocated_minor)+' / '+model.money(remaining(item))+'</strong></article></div><dl class="oms-v1__record-facts"><div><dt>申请人</dt><dd>'+safe(item.details?.applicant?.display_name||'—')+'</dd></div><div><dt>收款方</dt><dd>'+safe(payee.display_name||'—')+'</dd></div><div><dt>付款方式</dt><dd>'+safe(cash?'现金':payee.payment_method==='bank_transfer'?'银行卡':'—')+'</dd></div><div><dt>收款账号</dt><dd>'+safe(cash?'不适用':payee.account_last4?'尾号 '+payee.account_last4:'—')+'</dd></div><div><dt>费用归属</dt><dd>'+safe(scope)+'</dd></div><div><dt>审批策略</dt><dd>'+safe(item.approval_policy==='not_required'?'无需审批':'需要审批')+'</dd></div><div><dt>提交时间</dt><dd>'+dateTime(item.submitted_at)+'</dd></div><div><dt>更新时间</dt><dd>'+dateTime(item.updated_at)+'</dd></div></dl><div class="oms-v1__record-remark"><span>明细</span>'+lineDetails+'</div>'+(payments.length?'<div class="oms-v1__record-remark"><span>付款记录</span>'+payments.map(value=>'<p>'+date(value.occurred_on)+' · 实付 '+model.money(value.actual_amount_minor)+' · 核销 '+model.money(value.allocated_amount_minor)+' · '+safe(value.status)+' · 操作人 '+safe(actorLabel(value.operator_subject_id))+(value.overage_amount_minor?' · 超额 '+model.money(value.overage_amount_minor)+'（'+safe(value.overage_reason||'未填写原因')+'）':'')+(value.money_payment_id?' · Money '+safe(value.money_payment_id):'')+'</p>').join('')+'</div>':'')+'<div class="oms-v1__row-actions">'+(!deleted&&!cash&&allowed(item,'read_sensitive_account')?'<button type="button" data-read-sensitive-account>查看完整账号</button>':'')+(!deleted&&submitSelectable(item)?'<button type="button" data-submit-single-request>提交申请</button>':'')+(!deleted&&paymentSelectable(item)?'<button type="button" data-confirm-single-payment>确认付款</button>':'')+(!deleted&&allowed(item,'delete')?'<button type="button" class="is-danger" data-delete-request>删除</button>':'')+'</div><div class="oms-v1__form-status" data-finance-detail-status></div></section>'});
     queueMicrotask(()=>{root.querySelector('[data-read-sensitive-account]')?.addEventListener('click',async()=>{const target=root.querySelector('[data-finance-detail-status]');try{const value=await api('/api/v1/finance-requests/'+encodeURIComponent(item.id)+'/sensitive-account?purpose='+encodeURIComponent('财务付款核对'));target.textContent='完整账号：'+value.details.payee.account_number}catch(error){target.textContent=error instanceof Error?error.message:'完整账号读取失败'}});root.querySelector('[data-open-duplicate-request]')?.addEventListener('click',()=>openDetail(conflictTarget));root.querySelector('[data-submit-single-request]')?.addEventListener('click',()=>{close();openSubmit([item])});root.querySelector('[data-confirm-single-payment]')?.addEventListener('click',()=>{close();openPayment([item])});root.querySelector('[data-delete-request]')?.addEventListener('click',()=>openDelete(item))});
+    const attachmentStatus=root.querySelector('[data-finance-evidence-status]');
+    if(attachmentStatus)bridge?.bindAttachmentActions?.(attachmentRefs,attachmentStatus);
   }
 
   function openSubmit(items){
