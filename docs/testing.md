@@ -1,10 +1,12 @@
 # OMSBizFoundry 验证入口
 
-## 财务申请详情原件入口（2026-12-04）
+## 财务申请详情原件入口（2026-12-04，已发布）
 
 财务申请明细通过「查看发票」和「下载发票」访问其关联的 Evidence File ID／Version。旧接口的 `lines[].evidence`、逐项的 `invoices[].evidence` 和申请级附件均可读取。文件访问沿用 Evidence 的元数据、短期授权及预览策略。
 
 在 `frontend/oms-workbench` 执行 `node --test internal/server/oms_phase1_finance_owner.test.mjs`。回归覆盖无文件名的 Open API 发票、按明细关联的发票、准确版本、付款申请附件、无附件草稿和下载权限拒绝。Workbench Node 312/312、Go test／vet 及单独启动后的健康路由和三个更新资源校验通过。
+
+测试环境 Suite v1.113 已发布 Workbench `6610a43`，镜像摘要为 `sha256:fa97b9648b52ca38e1cad9ed3e645bee6a53cceee83425aa883de3f58f492c83`。D1 发布包、P9 装配、IAM 预检、联合备份 `20261204T120136Z` 的校验和、D1 check 和 21/21 长运行容器健康检查通过。旧的一次性容器残留网络端点阻碍升级清理，使用同一候选 D1 up 完成启动。线上三份 Workbench 资源与仓库逐字节一致，Open API 凭证完成规范仍可读取。发票按钮及精确版本由本地回归验证，线上验收采用资源和健康检查。
 
 ## Open API 完成凭证上传文档（2026-12-03，已发布）
 
